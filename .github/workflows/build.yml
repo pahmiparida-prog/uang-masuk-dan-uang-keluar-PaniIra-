@@ -1,0 +1,425 @@
+name: Build aplikasi
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Siapkan file aplikasi
+        run: |
+          mkdir -p www
+          cat > www/index.html <<'SELESAI0'
+          <!doctype html>
+          <html lang="id">
+          <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+          <title>Dompet Malam</title>
+          <meta name="claude:search" content="Aplikasi pencatat keuangan pribadi bertema biru malam. Catat uang masuk dan uang keluar, lalu lihat sisa uang yang dihitung otomatis. Juga bisa disebut dompet digital atau buku kas harian.">
+          <style>
+          :root{--bg:#0a1430;--card:#132149;--line:#263766;--text:#eaf0ff;--mute:#95a5d0;--in:#5fe0b0;--out:#ff8f9c;--moon:#ffd98a;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+          *{box-sizing:border-box}
+          body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,Roboto,sans-serif}
+          main{max-width:30rem;margin:auto;padding:1.25rem 1rem 2rem}
+          h1{font-size:1rem;margin:0;color:var(--moon)}
+          h2{font-size:1rem;margin:1.5rem 0 .25rem}
+          .saldo{padding:1rem 0}
+          .saldo small,.duo small,li small,#status{color:var(--mute);font-size:.82rem}
+          .saldo b{display:block;font-size:clamp(2rem,10vw,2.8rem);line-height:1.2;overflow-wrap:anywhere}
+          .bar{height:6px;background:var(--line);border-radius:9px;overflow:hidden;margin-top:.75rem}
+          .bar i{display:block;height:100%;width:0;background:var(--moon)}
+          .duo{display:grid;grid-template-columns:1fr 1fr;gap:.75rem}
+          .duo div{background:var(--card);border-radius:12px;padding:.75rem;overflow-wrap:anywhere}
+          .duo b{display:block}
+          .in{color:var(--in)}.out{color:var(--out)}
+          input,button{font:inherit;color:var(--text);border-radius:10px;border:1px solid var(--line);background:var(--card);padding:.7rem;width:100%;min-width:0}
+          input{margin-top:.6rem}
+          button{cursor:pointer}
+          button:disabled{opacity:.45}
+          :focus-visible{outline:2px solid var(--moon);outline-offset:2px}
+          .aksi{display:grid;grid-template-columns:1fr 1fr;gap:.75rem;margin-top:.6rem}
+          .aksi button{font-weight:600;color:var(--bg);border:0}
+          #masuk{background:var(--in)}#keluar{background:var(--out)}
+          #pesan{color:var(--moon);min-height:1.5em;margin:.4rem 0 0;font-size:.9rem}
+          ul{list-style:none;margin:0;padding:0}
+          li{display:flex;align-items:center;gap:.6rem;padding:.7rem 0;border-bottom:1px solid var(--line)}
+          li span{flex:1;min-width:0;overflow-wrap:anywhere}
+          li small{display:block}
+          li button{width:auto;padding:.3rem .6rem;font-size:.8rem}
+          </style>
+          </head>
+          <body>
+          <main>
+          <h1>☾ Dompet Malam</h1>
+          <section class="saldo" aria-live="polite">
+          <small>Sisa uang (jumlah uang saat ini)</small>
+          <b id="sisa">Rp0</b>
+          <div class="bar"><i id="bar"></i></div>
+          <small id="persen">Belum ada uang masuk</small>
+          </section>
+          <div class="duo">
+          <div><small>Total pemasukan</small><b class="in" id="tIn">Rp0</b></div>
+          <div><small>Total pengeluaran</small><b class="out" id="tOut">Rp0</b></div>
+          </div>
+          <h2>Catat uang</h2>
+          <input id="jumlah" inputmode="numeric" placeholder="Jumlah, contoh 50.000" aria-label="Jumlah uang">
+          <input id="ket" maxlength="60" placeholder="Keterangan, contoh makan siang" aria-label="Keterangan">
+          <div class="aksi">
+          <button id="masuk" disabled>+ Uang masuk</button>
+          <button id="keluar" disabled>− Uang keluar</button>
+          </div>
+          <p id="pesan" role="status"></p>
+          <h2>Riwayat</h2>
+          <ul id="list"></ul>
+          <p id="status">Memuat data…</p>
+          </main>
+          <script>
+          const $=id=>document.getElementById(id);
+          const rp=n=>(n<0?'−':'')+'Rp'+Math.abs(n).toLocaleString('id-ID');
+          const KEY='dompet-malam';
+          let months={},col=null,mode='',busy=false;
+
+          const rows=()=>Object.values(months).flatMap(m=>Object.values(m)).sort((a,b)=>b.t-a.t);
+          function ready(on){$('masuk').disabled=$('keluar').disabled=!on}
+
+          function render(){
+            const all=rows();
+            let masuk=0,keluar=0;
+            all.forEach(x=>x.n>0?masuk+=x.n:keluar-=x.n);
+            const sisa=masuk-keluar;
+            $('sisa').textContent=rp(sisa);
+            $('sisa').className=sisa<0?'out':'';
+            $('tIn').textContent=rp(masuk);
+            $('tOut').textContent=rp(keluar);
+            const p=masuk?Math.max(0,Math.round(sisa/masuk*100)):0;
+            $('bar').style.width=p+'%';
+            $('persen').textContent=masuk?p+'% dari pemasukan masih tersisa':'Belum ada uang masuk';
+            $('list').replaceChildren(...all.map(x=>{
+              const li=document.createElement('li'),s=document.createElement('span'),d=document.createElement('small'),v=document.createElement('b'),h=document.createElement('button');
+              s.textContent=x.k;
+              const w=new Date(x.t);
+              d.textContent=w.toLocaleDateString('id-ID',{weekday:'short',day:'numeric',month:'short',year:'numeric'})+', pukul '+w.toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'});
+              s.append(d);
+              v.textContent=(x.n>0?'+':'')+rp(x.n);
+              v.className=x.n>0?'in':'out';
+              h.textContent='Hapus';
+              h.onclick=()=>{
+                if(h.dataset.yakin){save(x,true);return}
+                h.dataset.yakin=1;h.textContent='Yakin?';
+                setTimeout(()=>{delete h.dataset.yakin;h.textContent='Hapus'},3000);
+              };
+              li.append(s,v,h);
+              return li;
+            }));
+            if(mode)$('status').textContent=(all.length?'':'Belum ada catatan. Mulai dengan mencatat uang masuk. ')+(mode==='db'?'Data tersimpan di akun Anda.':'Data tersimpan di perangkat ini saja.');
+          }
+
+          async function save(x,hapus){
+            if(busy)return false;
+            busy=true;ready(false);
+            const d=new Date(x.t),key=d.getFullYear()+'-'+(d.getMonth()+1);
+            const isi={...months[key]};
+            if(hapus)delete isi[x.id];else isi[x.id]=x;
+            let ok=true;
+            try{
+              if(mode==='db')await col.doc(key).set({items:isi});
+              else localStorage.setItem(KEY,JSON.stringify({...months,[key]:isi}));
+              months[key]=isi;
+              $('pesan').textContent=hapus?'Catatan dihapus.':'Tersimpan.';
+            }catch(e){ok=false;$('pesan').textContent='Gagal menyimpan. Coba lagi.'}
+            busy=false;ready(true);render();
+            return ok;
+          }
+
+          async function tambah(arah){
+            const n=Number($('jumlah').value.replace(/[.\s]|rp/gi,''));
+            if(!Number.isSafeInteger(n)||n<=0){$('pesan').textContent='Isi jumlah dengan angka bulat, contoh 50000.';return}
+            const x={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),n:n*arah,k:$('ket').value.trim()||(arah>0?'Uang masuk':'Uang keluar'),t:Date.now()};
+            if(await save(x))$('jumlah').value=$('ket').value='';
+          }
+          $('masuk').onclick=()=>tambah(1);
+          $('keluar').onclick=()=>tambah(-1);
+
+          function lokal(){
+            mode='lokal';
+            try{months=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){}
+            ready(true);render();
+          }
+
+          (async()=>{
+            let db=null,id=null;
+            try{
+              if(window.claude){
+                const tunggu=new Promise(r=>setTimeout(()=>r([null,null]),10000));
+                const [a,u]=await Promise.race([Promise.all([claude.use('db'),claude.use('user')]),tunggu]);
+                db=a;
+                if(u)id=await u.id();
+              }
+            }catch(e){}
+            if(!db||!id){lokal();return}
+            col=db.collection('data/users/'+id);
+            col.onSnapshot(s=>{
+              months={};
+              s.docs.forEach(d=>months[d.id]=d.data().items||{});
+              if(!s.metadata.fromCache){mode='db';if(!busy)ready(true)}
+              render();
+            },()=>{ready(false);$('status').textContent='Data tidak bisa dimuat. Tutup lalu buka lagi aplikasinya.'});
+          })();
+          </script>
+          </body>
+          </html>
+          SELESAI0
+          cat > package.json <<'SELESAI1'
+          {
+            "name": "dompet-malam",
+            "version": "1.0.0",
+            "private": true,
+            "dependencies": {
+              "@capacitor/android": "8.7.1",
+              "@capacitor/core": "8.7.1",
+              "@capacitor/ios": "8.7.1"
+            },
+            "devDependencies": { "@capacitor/cli": "8.7.1" }
+          }
+          SELESAI1
+          cat > capacitor.config.json <<'SELESAI2'
+          { "appId": "com.dompetmalam.app", "appName": "Dompet Malam", "webDir": "www", "backgroundColor": "#0a1430" }
+          SELESAI2
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm install
+      - run: npx cap add android
+      - run: npx cap sync android
+      - run: ./gradlew assembleDebug
+        working-directory: android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DompetMalam-Android
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+  ios:
+    runs-on: macos-26
+    steps:
+      - name: Siapkan file aplikasi
+        run: |
+          mkdir -p www
+          cat > www/index.html <<'SELESAI0'
+          <!doctype html>
+          <html lang="id">
+          <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+          <title>Dompet Malam</title>
+          <meta name="claude:search" content="Aplikasi pencatat keuangan pribadi bertema biru malam. Catat uang masuk dan uang keluar, lalu lihat sisa uang yang dihitung otomatis. Juga bisa disebut dompet digital atau buku kas harian.">
+          <style>
+          :root{--bg:#0a1430;--card:#132149;--line:#263766;--text:#eaf0ff;--mute:#95a5d0;--in:#5fe0b0;--out:#ff8f9c;--moon:#ffd98a;color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+          *{box-sizing:border-box}
+          body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,Roboto,sans-serif}
+          main{max-width:30rem;margin:auto;padding:1.25rem 1rem 2rem}
+          h1{font-size:1rem;margin:0;color:var(--moon)}
+          h2{font-size:1rem;margin:1.5rem 0 .25rem}
+          .saldo{padding:1rem 0}
+          .saldo small,.duo small,li small,#status{color:var(--mute);font-size:.82rem}
+          .saldo b{display:block;font-size:clamp(2rem,10vw,2.8rem);line-height:1.2;overflow-wrap:anywhere}
+          .bar{height:6px;background:var(--line);border-radius:9px;overflow:hidden;margin-top:.75rem}
+          .bar i{display:block;height:100%;width:0;background:var(--moon)}
+          .duo{display:grid;grid-template-columns:1fr 1fr;gap:.75rem}
+          .duo div{background:var(--card);border-radius:12px;padding:.75rem;overflow-wrap:anywhere}
+          .duo b{display:block}
+          .in{color:var(--in)}.out{color:var(--out)}
+          input,button{font:inherit;color:var(--text);border-radius:10px;border:1px solid var(--line);background:var(--card);padding:.7rem;width:100%;min-width:0}
+          input{margin-top:.6rem}
+          button{cursor:pointer}
+          button:disabled{opacity:.45}
+          :focus-visible{outline:2px solid var(--moon);outline-offset:2px}
+          .aksi{display:grid;grid-template-columns:1fr 1fr;gap:.75rem;margin-top:.6rem}
+          .aksi button{font-weight:600;color:var(--bg);border:0}
+          #masuk{background:var(--in)}#keluar{background:var(--out)}
+          #pesan{color:var(--moon);min-height:1.5em;margin:.4rem 0 0;font-size:.9rem}
+          ul{list-style:none;margin:0;padding:0}
+          li{display:flex;align-items:center;gap:.6rem;padding:.7rem 0;border-bottom:1px solid var(--line)}
+          li span{flex:1;min-width:0;overflow-wrap:anywhere}
+          li small{display:block}
+          li button{width:auto;padding:.3rem .6rem;font-size:.8rem}
+          </style>
+          </head>
+          <body>
+          <main>
+          <h1>☾ Dompet Malam</h1>
+          <section class="saldo" aria-live="polite">
+          <small>Sisa uang (jumlah uang saat ini)</small>
+          <b id="sisa">Rp0</b>
+          <div class="bar"><i id="bar"></i></div>
+          <small id="persen">Belum ada uang masuk</small>
+          </section>
+          <div class="duo">
+          <div><small>Total pemasukan</small><b class="in" id="tIn">Rp0</b></div>
+          <div><small>Total pengeluaran</small><b class="out" id="tOut">Rp0</b></div>
+          </div>
+          <h2>Catat uang</h2>
+          <input id="jumlah" inputmode="numeric" placeholder="Jumlah, contoh 50.000" aria-label="Jumlah uang">
+          <input id="ket" maxlength="60" placeholder="Keterangan, contoh makan siang" aria-label="Keterangan">
+          <div class="aksi">
+          <button id="masuk" disabled>+ Uang masuk</button>
+          <button id="keluar" disabled>− Uang keluar</button>
+          </div>
+          <p id="pesan" role="status"></p>
+          <h2>Riwayat</h2>
+          <ul id="list"></ul>
+          <p id="status">Memuat data…</p>
+          </main>
+          <script>
+          const $=id=>document.getElementById(id);
+          const rp=n=>(n<0?'−':'')+'Rp'+Math.abs(n).toLocaleString('id-ID');
+          const KEY='dompet-malam';
+          let months={},col=null,mode='',busy=false;
+
+          const rows=()=>Object.values(months).flatMap(m=>Object.values(m)).sort((a,b)=>b.t-a.t);
+          function ready(on){$('masuk').disabled=$('keluar').disabled=!on}
+
+          function render(){
+            const all=rows();
+            let masuk=0,keluar=0;
+            all.forEach(x=>x.n>0?masuk+=x.n:keluar-=x.n);
+            const sisa=masuk-keluar;
+            $('sisa').textContent=rp(sisa);
+            $('sisa').className=sisa<0?'out':'';
+            $('tIn').textContent=rp(masuk);
+            $('tOut').textContent=rp(keluar);
+            const p=masuk?Math.max(0,Math.round(sisa/masuk*100)):0;
+            $('bar').style.width=p+'%';
+            $('persen').textContent=masuk?p+'% dari pemasukan masih tersisa':'Belum ada uang masuk';
+            $('list').replaceChildren(...all.map(x=>{
+              const li=document.createElement('li'),s=document.createElement('span'),d=document.createElement('small'),v=document.createElement('b'),h=document.createElement('button');
+              s.textContent=x.k;
+              const w=new Date(x.t);
+              d.textContent=w.toLocaleDateString('id-ID',{weekday:'short',day:'numeric',month:'short',year:'numeric'})+', pukul '+w.toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'});
+              s.append(d);
+              v.textContent=(x.n>0?'+':'')+rp(x.n);
+              v.className=x.n>0?'in':'out';
+              h.textContent='Hapus';
+              h.onclick=()=>{
+                if(h.dataset.yakin){save(x,true);return}
+                h.dataset.yakin=1;h.textContent='Yakin?';
+                setTimeout(()=>{delete h.dataset.yakin;h.textContent='Hapus'},3000);
+              };
+              li.append(s,v,h);
+              return li;
+            }));
+            if(mode)$('status').textContent=(all.length?'':'Belum ada catatan. Mulai dengan mencatat uang masuk. ')+(mode==='db'?'Data tersimpan di akun Anda.':'Data tersimpan di perangkat ini saja.');
+          }
+
+          async function save(x,hapus){
+            if(busy)return false;
+            busy=true;ready(false);
+            const d=new Date(x.t),key=d.getFullYear()+'-'+(d.getMonth()+1);
+            const isi={...months[key]};
+            if(hapus)delete isi[x.id];else isi[x.id]=x;
+            let ok=true;
+            try{
+              if(mode==='db')await col.doc(key).set({items:isi});
+              else localStorage.setItem(KEY,JSON.stringify({...months,[key]:isi}));
+              months[key]=isi;
+              $('pesan').textContent=hapus?'Catatan dihapus.':'Tersimpan.';
+            }catch(e){ok=false;$('pesan').textContent='Gagal menyimpan. Coba lagi.'}
+            busy=false;ready(true);render();
+            return ok;
+          }
+
+          async function tambah(arah){
+            const n=Number($('jumlah').value.replace(/[.\s]|rp/gi,''));
+            if(!Number.isSafeInteger(n)||n<=0){$('pesan').textContent='Isi jumlah dengan angka bulat, contoh 50000.';return}
+            const x={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),n:n*arah,k:$('ket').value.trim()||(arah>0?'Uang masuk':'Uang keluar'),t:Date.now()};
+            if(await save(x))$('jumlah').value=$('ket').value='';
+          }
+          $('masuk').onclick=()=>tambah(1);
+          $('keluar').onclick=()=>tambah(-1);
+
+          function lokal(){
+            mode='lokal';
+            try{months=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){}
+            ready(true);render();
+          }
+
+          (async()=>{
+            let db=null,id=null;
+            try{
+              if(window.claude){
+                const tunggu=new Promise(r=>setTimeout(()=>r([null,null]),10000));
+                const [a,u]=await Promise.race([Promise.all([claude.use('db'),claude.use('user')]),tunggu]);
+                db=a;
+                if(u)id=await u.id();
+              }
+            }catch(e){}
+            if(!db||!id){lokal();return}
+            col=db.collection('data/users/'+id);
+            col.onSnapshot(s=>{
+              months={};
+              s.docs.forEach(d=>months[d.id]=d.data().items||{});
+              if(!s.metadata.fromCache){mode='db';if(!busy)ready(true)}
+              render();
+            },()=>{ready(false);$('status').textContent='Data tidak bisa dimuat. Tutup lalu buka lagi aplikasinya.'});
+          })();
+          </script>
+          </body>
+          </html>
+          SELESAI0
+          cat > package.json <<'SELESAI1'
+          {
+            "name": "dompet-malam",
+            "version": "1.0.0",
+            "private": true,
+            "dependencies": {
+              "@capacitor/android": "8.7.1",
+              "@capacitor/core": "8.7.1",
+              "@capacitor/ios": "8.7.1"
+            },
+            "devDependencies": { "@capacitor/cli": "8.7.1" }
+          }
+          SELESAI1
+          cat > capacitor.config.json <<'SELESAI2'
+          { "appId": "com.dompetmalam.app", "appName": "Dompet Malam", "webDir": "www", "backgroundColor": "#0a1430" }
+          SELESAI2
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install
+      - run: npx cap add ios
+      - run: npx cap sync ios
+      - name: Build tanpa tanda tangan
+        run: >
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release
+          -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build
+          CODE_SIGNING_ALLOWED=NO build
+      - name: Kemas IPA
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/App.app Payload/
+          zip -r DompetMalam-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DompetMalam-iOS-unsigned
+          path: DompetMalam-unsigned.ipa
+
+  release:
+    needs: [android, ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: hasil
+          merge-multiple: true
+      - name: Buat GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mv hasil/app-debug.apk hasil/DompetMalam.apk
+          gh release create "v1.0.$GITHUB_RUN_NUMBER" hasil/DompetMalam.apk hasil/DompetMalam-unsigned.ipa \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Dompet Malam v1.0.$GITHUB_RUN_NUMBER" \
+            --notes "APK Android (versi debug) dan IPA iOS tanpa tanda tangan."
